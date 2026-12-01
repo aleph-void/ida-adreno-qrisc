@@ -28,15 +28,19 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Sparse blobless clone of pinned Mesa
+      - name: Sparse blobless fetch of pinned Mesa
         run: |
-          git clone --no-checkout --depth 1 --filter=blob:none \
-            https://gitlab.freedesktop.org/mesa/mesa.git third_party/mesa
+          # The pin is PINNED_COMMIT in gen/qrisc_isa_gen.py; fetch that commit, not Mesa's HEAD,
+          # so the check fails only on a hand-edit, not whenever Mesa moves.
+          PIN=$(sed -n 's/^PINNED_COMMIT = "\([0-9a-f]\{40\}\)"$/\1/p' gen/qrisc_isa_gen.py)
+          test -n "$PIN"
           M=third_party/mesa
+          git init -q "$M"
+          git -C "$M" remote add origin https://gitlab.freedesktop.org/mesa/mesa.git
           git -C "$M" sparse-checkout set src/freedreno src/compiler/isaspec
-          git -C "$M" checkout
-          test "$(git -C "$M" rev-parse HEAD)" = "4bf8fd5121122abd87aafb31e43bbbe9e3d2e921" \
-            || echo "::warning::Mesa HEAD differs from pinned commit; tables may need regen"
+          git -C "$M" fetch -q --depth 1 --filter=blob:none origin "$PIN"
+          git -C "$M" checkout -q FETCH_HEAD
+          test "$(git -C "$M" rev-parse HEAD)" = "$PIN"
       - name: Regenerate and diff
         run: |
           python3 gen/qrisc_isa_gen.py
